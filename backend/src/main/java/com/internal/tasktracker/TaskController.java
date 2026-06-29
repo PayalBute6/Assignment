@@ -1,5 +1,8 @@
 package com.internal.tasktracker;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -28,8 +31,19 @@ public class TaskController {
 
         // Parse status filter
         String normalizedStatus = null;
-        if (status != null && !status.isEmpty()) {
-            normalizedStatus = TaskStatus.valueOf(status.toUpperCase()).name();
+        if (status != null && !status.isBlank()) {
+            try {
+                normalizedStatus = TaskStatus.valueOf(status.toUpperCase()).name();
+            } catch (IllegalArgumentException ex) {
+                return ResponseEntity.badRequest().body(
+                        Map.of(
+                                "error", "Invalid status value",
+                                "allowedValues", Arrays.stream(TaskStatus.values())
+                                        .map(Enum::name)
+                                        .toList()
+                        )
+                );
+            }
         }
 
         // Query complexity estimation for logging
@@ -45,17 +59,12 @@ public class TaskController {
                 + " page=" + page + " pageSize=" + pageSize
                 + " complexity=" + complexityScore);
 
-        List<Task> allResults = taskRepository.searchTasks(searchTerm, normalizedStatus);
-
-        int start = (page - 1) * pageSize;
-        int end = Math.min(start + pageSize, allResults.size());
-        List<Task> pageResults = (start < allResults.size())
-                ? allResults.subList(start, end)
-                : Collections.emptyList();
+        Pageable pageable = PageRequest.of(Math.max(1, page) - 1, Math.max(1, pageSize));
+        Page<Task> taskPage = taskRepository.searchTasks(searchTerm, normalizedStatus, pageable);
 
         Map<String, Object> response = new LinkedHashMap<>();
-        response.put("items", pageResults);
-        response.put("total", allResults.size());
+        response.put("items", taskPage.getContent());
+        response.put("total", taskPage.getTotalElements());
         response.put("page", page);
         response.put("pageSize", pageSize);
 
